@@ -21,6 +21,7 @@ from tencentcloud.tmt.v20180321.models import (
 )
 from tencentcloud.tmt.v20180321.tmt_client import TmtClient
 
+from pdf2zh.book_reference import cache_key, with_reference
 from pdf2zh.cache import TranslationCache
 from pdf2zh.config import ConfigManager
 
@@ -94,13 +95,13 @@ class BaseTranslator:
         :return: translated text
         """
         if not (self.ignore_cache or ignore_cache or self.no_cache):
-            cache = self.cache.get(text)
+            cache = self.cache.get(cache_key(text))
             if cache is not None:
                 return cache
 
         translation = self.do_translate(text)
         if not self.no_cache:
-            self.cache.set(text, translation)
+            self.cache.set(cache_key(text), translation)
         return translation
 
     def do_translate(self, text: str) -> str:
@@ -171,28 +172,27 @@ class GoogleTranslator(BaseTranslator):
 
     def __init__(self, lang_in, lang_out, model, ignore_cache=False, **kwargs):
         super().__init__(lang_in, lang_out, model, ignore_cache)
-        self.session = requests.Session()
-        self.endpoint = "https://translate.google.com/m"
-        self.headers = {
-            "User-Agent": "Mozilla/4.0 (compatible;MSIE 6.0;Windows NT 5.1;SV1;.NET CLR 1.1.4322;.NET CLR 2.0.50727;.NET CLR 3.0.04506.30)"  # noqa: E501
-        }
+        from pdf2zh.google_transport import GoogleTranslateTransport
+
+        self.transport = GoogleTranslateTransport(self.lang_in, self.lang_out,
+            max_workers=kwargs.get("max_workers", 1),
+            state_path=(kwargs.get("envs") or {}).get("GOOGLE_CONCURRENCY_STATE"))
+        self.add_cache_impact_parameters("endpoint", "google-json-gtx")
 
     def do_translate(self, text):
-        text = text[:5000]  # google translate max length
-        response = self.session.get(
-            self.endpoint,
-            params={"tl": self.lang_out, "sl": self.lang_in, "q": text},
-            headers=self.headers,
-        )
-        re_result = re.findall(
-            r'(?s)class="(?:t0|result-container)">(.*?)<', response.text
-        )
-        if response.status_code == 400:
-            result = "IRREPARABLE TRANSLATION ERROR"
-        else:
-            response.raise_for_status()
-            result = html.unescape(re_result[0])
-        return remove_control_characters(result)
+        return remove_control_characters(self.transport.translate(text))
+
+
+class HunyuanLocalTranslator(BaseTranslator):
+    name = "hunyuan-local"
+
+    def __init__(self, lang_in, lang_out, model, ignore_cache=False, **kwargs):
+        from pdf2zh.hunyuan_local import LocalModel, MODEL_ID
+        super().__init__(lang_in, lang_out, MODEL_ID, ignore_cache)
+        self.local_model = LocalModel()
+
+    def do_translate(self, text):
+        return self.local_model.translate(text, self.lang_out)
 
 
 class BingTranslator(BaseTranslator):
@@ -472,10 +472,12 @@ class OpenAITranslator(BaseTranslator):
         ),
     )
     def do_translate(self, text) -> str:
+        messages = self.prompt(text, self.prompttext)
+        messages[-1]["content"] = with_reference(messages[-1]["content"])
         response = self.client.chat.completions.create(
             model=self.model,
             **self.options,
-            messages=self.prompt(text, self.prompttext),
+            messages=messages,
             stream=self.stream,
         )
         if self.stream:
@@ -500,6 +502,29 @@ class OpenAITranslator(BaseTranslator):
 
     def get_rich_text_right_placeholder(self, id: int):
         return self.get_formular_placeholder(id + 1)
+
+
+class ChatGPTPlanTranslator(BaseTranslator):
+    name = "chatgpt-plan"
+    envs = {"CHATGPT_PLAN_MODEL": ""}
+    CustomPrompt = True
+
+    def __init__(self, lang_in, lang_out, model, envs=None, prompt=None, ignore_cache=False):
+        from pdf2zh.chatgpt_plan import resolve_model
+        model = model or (envs or {}).get("CHATGPT_PLAN_MODEL") or resolve_model("")
+        super().__init__(lang_in, lang_out, model, ignore_cache)
+        self.prompttext = prompt
+        self.add_cache_impact_parameters("prompt", self.prompt("", prompt))
+
+    def do_translate(self, text):
+        from pdf2zh.chatgpt_plan import request
+        messages = self.prompt(text, self.prompttext)
+        messages[-1]["content"] = with_reference(messages[-1]["content"])
+        return request("translate", model=self.model, input=messages).strip()
+
+    get_formular_placeholder = OpenAITranslator.get_formular_placeholder
+    get_rich_text_left_placeholder = OpenAITranslator.get_rich_text_left_placeholder
+    get_rich_text_right_placeholder = OpenAITranslator.get_rich_text_right_placeholder
 
 
 class AzureOpenAITranslator(BaseTranslator):
@@ -1177,6 +1202,7 @@ class QwenMtTranslator(OpenAITranslator):
             "ru": "Russian",
             "es": "Spanish",
             "it": "Italian",
+            "tr": "Turkish",
         }
 
         return langdict[input_lang]

@@ -6,15 +6,64 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Optional
 
 from pdf2zh.kernel.v2_bridge import request_to_cli_args, request_to_env
 from pdf2zh.kernel.protocol import TranslateRequest, TranslateResult
+from pdf2zh.kernel.worker_guard import WorkerGuard, stop_worker
 
 logger = logging.getLogger(__name__)
+
+
+def _check_worker_errors(returncode, stderr):
+    # BabelDOC catches paragraph exceptions and can still emit a finish event.
+    # Such files must never become successful, reusable checkpoints.
+    if returncode or "Error translating paragraph" in stderr:
+        raise PreciseTranslationError(returncode, stderr)
+
+
+class PreciseTranslationError(RuntimeError):
+    """Preserve provider errors across the subprocess boundary."""
+
+    def __init__(self, returncode: int, stderr: str):
+        structured_details = []
+        structured_status = None
+        for line in stderr.splitlines():
+            try:
+                event = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(event, dict) and event.get("type") == "error":
+                structured_details.extend(str(event.get(key) or "") for key in ("message", "details"))
+                structured_status = structured_status or event.get("status_code")
+        details = "\n".join(structured_details + [stderr])
+        status = re.search(
+            r"(?:\bHTTP\s*[:=]?\s*|\bError code:\s*)([45]\d\d)\b|\b([45]\d\d) (?:Client|Server) Error\b",
+            details, re.IGNORECASE,
+        )
+        self.status_code = structured_status or (int(status[1] or status[2]) if status else None)
+        self.error_type = next(
+            (name for name in ("Timeout", "ConnectionError", "ProxyError", "SSLError") if name in details),
+            "",
+        )
+        if not self.error_type and "StreamInterruptedError" in details:
+            self.error_type = "ConnectionError"
+        summary = "\n".join(structured_details).strip() or stderr[-2000:] or "(no stderr)"
+        provider_error = re.search(r"Google HTTP [45]\d\d：[^\n]+", details)
+        if provider_error:
+            summary = provider_error[0]
+        browser_error = re.search(r"Google 浏览器请求(?:失败|超时)[^\n]+", details)
+        if browser_error:
+            summary = browser_error[0]
+            self.error_type = "Timeout" if "超时" in summary else "ConnectionError"
+        reason = f"exit {returncode}" if returncode else "段落翻译失败，文件未通过校验"
+        super().__init__(f"Precise kernel subprocess failed ({reason}):\n{summary}")
 
 # Resolve paths relative to the kernel package directory
 _SUBMODULE_DIR = Path(__file__).resolve().parent / "PDFMathTranslate-next.git"
@@ -45,7 +94,7 @@ class PreciseKernel:
                 [
                     _venv_python(),
                     "-c",
-                    "import pdf2zh_next; print(pdf2zh_next.__version__)",
+                    "from importlib.metadata import version; print(version('pdf2zh-next'))",
                 ],
                 capture_output=True,
                 text=True,
@@ -90,7 +139,10 @@ class PreciseKernel:
 
         logger.info("Installing pdf2zh_next into venv...")
         subprocess.run(
-            [_venv_python(), "-m", "pip", "install", "-e", str(_SUBMODULE_DIR)],
+            [
+                _venv_python(), "-m", "pip", "install", "-e", str(_SUBMODULE_DIR),
+                "bitstring>=4.3,<5",  # BabelDOC 0.5 imports BitStream, removed in v5.
+            ],
             check=True,
             timeout=300,
             cwd=str(_SUBMODULE_DIR),
@@ -98,11 +150,21 @@ class PreciseKernel:
 
         logger.info("Precise kernel venv ready.")
 
+    def _prepare_translation(self):
+        lock_path = os.environ.get("PDF2ZH_BOOK_SETUP_LOCK")
+        if lock_path and getattr(self, "_prepared", False):
+            return
+        from filelock import FileLock
+        with FileLock(lock_path) if lock_path else nullcontext():
+            self.ensure_venv()
+            self._prepared = bool(lock_path)
+
     def _package_importable(self) -> bool:
-        """Check if pdf2zh_next can be imported in the venv."""
+        """Check installation without initializing the translation cache."""
         try:
             result = subprocess.run(
-                [_venv_python(), "-c", "import pdf2zh_next"],
+                [_venv_python(), "-c", "from importlib.metadata import version; "
+                 "version('pdf2zh-next'); from bitstring import BitStream; import babeldoc"],
                 capture_output=True,
                 timeout=30,
                 cwd=str(_SUBMODULE_DIR),
@@ -115,7 +177,7 @@ class PreciseKernel:
     def _build_subprocess_env(self, request: TranslateRequest) -> dict[str, str]:
         """Build environment for the subprocess with PDF2ZH_ prefixed vars."""
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(_SUBMODULE_DIR)
+        env["PYTHONPATH"] = os.pathsep.join((str(_SUBMODULE_DIR), str(_SUBMODULE_DIR.parents[2])))
         env.update(request_to_env(request))
         return env
 
@@ -125,26 +187,41 @@ class PreciseKernel:
         callback: Any = None,
         cancellation_event: Optional[asyncio.Event] = None,
     ) -> list[TranslateResult]:
-        self.ensure_venv()
+        self._prepare_translation()
 
         cli_args = request_to_cli_args(request)
         input_json = json.dumps(cli_args)
         env = self._build_subprocess_env(request)
 
+        # CoreML leaves compiled model files in TMPDIR. Keep them scoped to this
+        # worker so batch checkpointing does not accumulate models on disk.
+        runtime_directory = tempfile.TemporaryDirectory(prefix="pdfmathtranslate-precise-")
+        env["TMPDIR"] = runtime_directory.name
+
         cmd = [_venv_python(), str(_WORKER_SCRIPT)]
         logger.info("Starting precise kernel subprocess: %s", " ".join(cmd))
 
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=str(_SUBMODULE_DIR),
-            env=env,
-        )
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=str(_SUBMODULE_DIR),
+                env=env,
+                # Local GUI book processes already own a process group.
+                start_new_session=not os.environ.get("PDF2ZH_BOOK_WORKER"),
+            )
+        except BaseException:
+            runtime_directory.cleanup()
+            raise
 
         stderr_lines: list[str] = []
+        guard = WorkerGuard(proc, cancellation_event)
+        guard.start()
         try:
             assert proc.stdin is not None
             assert proc.stderr is not None
@@ -161,6 +238,11 @@ class PreciseKernel:
                     event = json.loads(line)
                     if not isinstance(event, dict):
                         raise ValueError("not a JSON object")
+                    if event.get("type") == "error" and event.get("fatal"):
+                        raise PreciseTranslationError(1, line)
+                    guard.progress(event)
+                    if event.get('type') == 'request_progress':
+                        continue
                     if callback:
                         callback(event)
                 except (json.JSONDecodeError, ValueError):
@@ -169,15 +251,17 @@ class PreciseKernel:
             stdout = proc.stdout.read()
             proc.wait()
 
-        except Exception:
-            proc.kill()
+        except BaseException:
+            stop_worker(proc)
+            proc.wait()
             raise
+        finally:
+            guard.close()
+            runtime_directory.cleanup()
 
-        if proc.returncode != 0:
-            detail = "\n".join(stderr_lines[-20:]) if stderr_lines else "(no stderr)"
-            raise RuntimeError(
-                f"Precise kernel subprocess failed (exit {proc.returncode}):\n{detail}"
-            )
+        if guard.error is not None:
+            raise guard.error
+        _check_worker_errors(proc.returncode, "\n".join(stderr_lines))
 
         try:
             result_data = json.loads(stdout)
@@ -201,7 +285,7 @@ class PreciseKernel:
         callback: Any = None,
         cancellation_event: Optional[asyncio.Event] = None,
     ) -> list[TranslateResult]:
-        self.ensure_venv()
+        self._prepare_translation()
 
         cli_args = request_to_cli_args(request)
         input_json = json.dumps(cli_args)
@@ -218,13 +302,9 @@ class PreciseKernel:
         )
 
         stdout_bytes, stderr_bytes = await proc.communicate(input=input_json.encode())
-        stdout = stdout_bytes.decode()
+        stdout = stdout_bytes.decode("utf-8", errors="replace")
 
-        if proc.returncode != 0:
-            detail = stderr_bytes.decode()[-2000:] if stderr_bytes else "(no stderr)"
-            raise RuntimeError(
-                f"Precise kernel subprocess failed (exit {proc.returncode}):\n{detail}"
-            )
+        _check_worker_errors(proc.returncode, stderr_bytes.decode("utf-8", errors="replace"))
 
         try:
             result_data = json.loads(stdout)

@@ -14,16 +14,19 @@ from pdfminer.pdffont import PDFCIDFont, PDFUnicodeNotDefined
 from pdfminer.pdfinterp import PDFGraphicState, PDFResourceManager
 from pdfminer.utils import apply_matrix_pt, mult_matrix
 from pymupdf import Font
-from tenacity import retry, wait_fixed
+from tenacity import retry, stop_after_attempt, wait_fixed
 
 from pdf2zh.text_spacing import add_cjk_latin_spacing
+from pdf2zh.book_reference import ParagraphReferences, use_reference
 from pdf2zh.translator import (
     AnythingLLMTranslator,
     ArgosTranslator,
     AzureOpenAITranslator,
     AzureTranslator,
     BaseTranslator,
+    ChatGPTPlanTranslator,
     BingTranslator,
+    HunyuanLocalTranslator,
     DeepLTranslator,
     DeepLXTranslator,
     DeepseekTranslator,
@@ -156,6 +159,8 @@ class TranslateConverter(PDFConverterEx):
         self.noto_name = noto_name
         self.noto = noto
         self.perf = None
+        state_path = (envs or {}).get("BOOK_REFERENCE_FILE")
+        self.book_references = ParagraphReferences(state_path) if state_path else None
         self.translation_pool = None
         self.translation_futures = None
         self.translator: BaseTranslator = None
@@ -165,10 +170,10 @@ class TranslateConverter(PDFConverterEx):
         service_model = param[1] if len(param) > 1 else None
         if not envs:
             envs = {}
-        for translator in [GoogleTranslator, BingTranslator, DeepLTranslator, DeepLXTranslator, OllamaTranslator, XinferenceTranslator, AzureOpenAITranslator,
+        for translator in [ChatGPTPlanTranslator, GoogleTranslator, HunyuanLocalTranslator, BingTranslator, DeepLTranslator, DeepLXTranslator, OllamaTranslator, XinferenceTranslator, AzureOpenAITranslator,
                            OpenAITranslator, ZhipuTranslator, ModelScopeTranslator, SiliconTranslator, GeminiTranslator, AzureTranslator, TencentTranslator, DifyTranslator, AnythingLLMTranslator, ArgosTranslator, GrokTranslator, GroqTranslator, DeepseekTranslator, MiniMaxTranslator, OpenAIlikedTranslator, QwenMtTranslator, X302AITranslator]:
             if service_name == translator.name:
-                self.translator = translator(lang_in, lang_out, service_model, envs=envs, prompt=prompt, ignore_cache=ignore_cache)
+                self.translator = translator(lang_in, lang_out, service_model, envs=envs, prompt=prompt, ignore_cache=ignore_cache, **({"max_workers": thread} if service_name == "google" else {}))
         if not self.translator:
             raise ValueError("Unsupported translation service")
 
@@ -351,13 +356,13 @@ class TranslateConverter(PDFConverterEx):
         # B. 段落翻译
         log.debug("\n==========[SSTACK]==========\n")
 
-        @retry(wait=wait_fixed(1))
-        def worker(s: str):  # 多线程翻译
+        @retry(wait=wait_fixed(1), stop=stop_after_attempt(3), reraise=True)
+        def worker(s: str, reference):  # 多线程翻译
             if not s.strip() or re.match(r"^\{v\d+\}$", s):  # 空白和公式不翻译
                 return s
             try:
-                new = self.translator.translate(s)
-                return new
+                with use_reference(reference):
+                    return self.translator.translate(s)
             except BaseException as e:
                 if log.isEnabledFor(logging.DEBUG):
                     log.exception(e)
@@ -367,8 +372,12 @@ class TranslateConverter(PDFConverterEx):
         if self.perf:
             self.perf.add("paragraph_parse", perf_counter() - started)
             started = perf_counter()
+        references = [""] * len(sstk)
+        if self.book_references and (self.translation_pool or self.translation_futures is None):
+            references = [self.book_references.advance(s) for s in sstk]
         if self.translation_pool is not None:
-            self.translation_futures.extend(self.translation_pool.submit(worker, s) for s in sstk)
+            self.translation_futures.extend(self.translation_pool.submit(worker, s, ref)
+                                            for s, ref in zip(sstk, references))
             if self.perf:
                 self.perf.add("translation_submit", perf_counter() - started)
             return ""  # Typeset after the whole document's requests have completed.
@@ -378,7 +387,7 @@ class TranslateConverter(PDFConverterEx):
             with concurrent.futures.ThreadPoolExecutor(
                 max_workers=self.thread
             ) as executor:
-                news = list(executor.map(worker, sstk))
+                news = list(executor.map(worker, sstk, references))
         if self.perf:
             self.perf.add("translation", perf_counter() - started)
             started = perf_counter()

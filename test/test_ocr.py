@@ -256,7 +256,6 @@ class TestOCRPages(unittest.TestCase):
                 service="google",
                 thread=1,
                 model=model,
-                skip_subset_fonts=True,
             )
 
         self.assertEqual(len(calls), 1)

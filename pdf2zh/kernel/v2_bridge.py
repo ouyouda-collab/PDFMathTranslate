@@ -9,16 +9,20 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from pathlib import Path
 from typing import Any
 
 # v1 service name → v2 CLI engine flag (lowercase)
 SERVICE_NAME_MAP: dict[str, str] = {
     "google": "google",
     "bing": "bing",
+    "hunyuan-local": "hunyuanlocal",
     "deepl": "deepl",
     "deeplx": "deeplx",
     "ollama": "ollama",
     "openai": "openai",
+    # The worker installs the plan translator before the layout engine loads.
+    "chatgpt-plan": "openai",
     "azure": "azure",
     "azureopenai": "azure",
     "zhipu": "zhipu",
@@ -98,7 +102,7 @@ def _pages_to_v2(pages: Any) -> str:
     if isinstance(pages, str):
         return pages
     if isinstance(pages, list):
-        return ",".join(str(p) for p in pages)
+        return ",".join(str(p + 1) for p in pages)
     return str(pages)
 
 
@@ -113,7 +117,7 @@ def request_to_cli_args(request: Any) -> list[str]:
 
     # Positional: files
     for f in data.get("files", []):
-        args.append(f)
+        args.append(str(Path(f).resolve()))
 
     if data.get("lang_in"):
         args.extend(["--lang-in", data["lang_in"]])
@@ -130,8 +134,6 @@ def request_to_cli_args(request: Any) -> list[str]:
 
     # Always resolve output to an absolute path to avoid cwd confusion
     # in the subprocess.  Default to input file's parent dir (v1 behavior).
-    from pathlib import Path
-
     output = data.get("output", "")
     if not output and data.get("files"):
         output = str(Path(data["files"][0]).resolve().parent)
@@ -142,6 +144,10 @@ def request_to_cli_args(request: Any) -> list[str]:
 
     if data.get("thread"):
         args.extend(["--qps", str(data["thread"])])
+    if service.lower() == "google" or os.environ.get("PDF2ZH_BOOK_WORKER"):
+        args.extend(["--pool-max-workers", str(max(1, int(data.get("thread") or 1)))])
+    if os.environ.get("PDF2ZH_BOOK_WORKER"):
+        args.extend(["--term-pool-max-workers", str(max(1, int(data.get("thread") or 1)))])
     if data.get("debug"):
         args.append("--debug")
     if data.get("compatible"):
@@ -154,6 +160,13 @@ def request_to_cli_args(request: Any) -> list[str]:
         args.extend(["--custom-system-prompt", data["prompt"]])
     if data.get("ignore_cache"):
         args.append("--ignore-cache")
+
+    # Keep output consistent with the fast kernel: no added tool watermark.
+    args.extend(["--watermark-output-mode", "no_watermark"])
+    # A checkpoint batch may consist mostly of covers/photos even when the book
+    # has a normal text layer. Let BabelDOC handle that batch without aborting
+    # the entire book. This compatibility mode does not perform image OCR.
+    args.append("--auto-enable-ocr-workaround")
 
     return args
 
@@ -183,6 +196,13 @@ def request_to_env(request: Any) -> dict[str, str]:
     # Handle service:model → PDF2ZH_{ENGINE}_MODEL
     service_raw = data.get("service", "google")
     service, model = _split_service_model(service_raw)
+    if service.lower() == "chatgpt-plan":
+        from pdf2zh.chatgpt_plan import resolve_model
+        env["PDF2ZH_PLAN_TRANSLATION_MODEL"] = model or envs.get("CHATGPT_PLAN_MODEL") or resolve_model("")
+        # Satisfy the precise engine schema without loading the user's API settings.
+        env.update(PDF2ZH_OPENAI_API_KEY="unused", PDF2ZH_OPENAI_BASE_URL="http://127.0.0.1:1/v1",
+                   PDF2ZH_OPENAI_MODEL=env["PDF2ZH_PLAN_TRANSLATION_MODEL"])
+        return env
     if model:
         engine_type = SERVICE_NAME_MAP.get(service.lower())
         if engine_type:

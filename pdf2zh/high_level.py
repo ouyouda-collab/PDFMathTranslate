@@ -276,6 +276,8 @@ def translate_patch(
                     )
             assert not device.translation_futures
 
+    if device.book_references:
+        device.book_references.save_tail()
     device.close()
     return obj_patch
 
@@ -327,6 +329,7 @@ def _ocr_pages(doc, pages, lang_in, cancellation_event):
         "it": "ita",
         "pt": "por",
         "ru": "rus",
+        "tr": "tur",
     }.get(lang_in.lower(), lang_in or "eng")
     ocr_pages = set()
     tessdata = None
@@ -489,8 +492,10 @@ def translate_stream(
     if perf:
         perf.step("bilingual_assembly")
     if not (skip_subset_fonts or ultrafast):
-        doc_zh.subset_fonts(fallback=True)
-        doc_en.subset_fonts(fallback=True)
+        # The legacy fontTools path can pass None to xref_set_key when a
+        # font has no width table, raising ValueError("bad 'value'").
+        doc_zh.subset_fonts()
+        doc_en.subset_fonts()
     if perf:
         perf.step("font_subset")
     result = (

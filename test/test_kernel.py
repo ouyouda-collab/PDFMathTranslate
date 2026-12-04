@@ -169,7 +169,7 @@ class TestV2Bridge(unittest.TestCase):
             thread=8,
         )
         args = request_to_cli_args(req)
-        self.assertIn("test.pdf", args)
+        self.assertIn(str(Path("test.pdf").resolve()), args)
         self.assertIn("--lang-in", args)
         self.assertIn("en", args)
         self.assertIn("--lang-out", args)
@@ -177,6 +177,7 @@ class TestV2Bridge(unittest.TestCase):
         self.assertIn("--qps", args)
         self.assertIn("8", args)
         self.assertIn("--google", args)
+        self.assertEqual(args[args.index("--pool-max-workers") + 1], "8")
 
     def test_cli_args_pages(self):
         from pdf2zh.kernel.v2_bridge import request_to_cli_args
@@ -185,7 +186,17 @@ class TestV2Bridge(unittest.TestCase):
         req = TranslateRequest(files=["test.pdf"], pages=[0, 1, 4])
         args = request_to_cli_args(req)
         self.assertIn("--pages", args)
-        self.assertIn("0,1,4", args)
+        self.assertIn("1,2,5", args)
+
+    def test_first_page_is_one_based(self):
+        from pdf2zh.kernel.v2_bridge import request_to_cli_args
+        from pdf2zh.kernel.protocol import TranslateRequest
+
+        args = request_to_cli_args(TranslateRequest(files=["relative.pdf"], pages=[0]))
+        self.assertEqual(args[0], str(Path("relative.pdf").resolve()))
+        self.assertEqual(args[args.index("--pages") + 1], "1")
+        self.assertEqual(args[args.index("--watermark-output-mode") + 1], "no_watermark")
+        self.assertIn("--auto-enable-ocr-workaround", args)
 
     def test_cli_args_compatible(self):
         from pdf2zh.kernel.v2_bridge import request_to_cli_args

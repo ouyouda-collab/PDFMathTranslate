@@ -7,7 +7,7 @@ from html import escape
 from statistics import median
 
 from pymupdf import Archive, Document, Rect, TEXTFLAGS_DICT, TEXT_PRESERVE_IMAGES
-from tenacity import retry, wait_fixed
+from tenacity import retry, stop_after_attempt, wait_fixed
 
 
 def ocr_paragraphs(page, detection):
@@ -112,7 +112,7 @@ def translate_ocr_page(
     if not paragraphs:
         return
 
-    @retry(wait=wait_fixed(1))
+    @retry(wait=wait_fixed(1), stop=stop_after_attempt(3), reraise=True)
     def translate(paragraph):
         if cancellation_event and cancellation_event.is_set():
             raise asyncio.CancelledError("task cancelled")

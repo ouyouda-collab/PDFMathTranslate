@@ -175,6 +175,7 @@ cython_debug/
 .idea/
 .vscode
 .DS_Store
-uv.lock
+/.pdf2zh-launch.lock
 *.pdf
 *.docx
+/models/*.gguf

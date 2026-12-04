@@ -442,6 +442,7 @@ def yadt_main(parsed_args) -> int:
         AzureOpenAITranslator,
         GoogleTranslator,
         BingTranslator,
+        HunyuanLocalTranslator,
         DeepLTranslator,
         DeepLXTranslator,
         OllamaTranslator,
@@ -467,6 +468,7 @@ def yadt_main(parsed_args) -> int:
     for translator in [
         GoogleTranslator,
         BingTranslator,
+        HunyuanLocalTranslator,
         DeepLTranslator,
         DeepLXTranslator,
         OllamaTranslator,

@@ -3,11 +3,21 @@ from pathlib import Path
 from threading import RLock  # 改成 RLock
 import os
 import copy
+import tempfile
 
 
 class ConfigManager:
     _instance = None
     _lock = RLock()  # 用 RLock 替换 Lock，允许在同一个线程中重复获取锁
+
+    @classmethod
+    def use_worker_settings(cls, settings):
+        """Use a process-local snapshot without reading or writing the user's config."""
+        instance = cls.__new__(cls)
+        instance._initialized = True
+        instance._config_path = None
+        instance._config_data = dict(settings)
+        cls._instance = instance
 
     @classmethod
     def get_instance(cls):
@@ -53,28 +63,56 @@ class ConfigManager:
 
     def _save_config(self):
         """保存配置到 config.json"""
+        if self._config_path is None:
+            return
         with self._lock:  # 加锁确保线程安全
             # 移除循环引用并写入
             cleaned_data = self._remove_circular_references(self._config_data)
-            with self._config_path.open("w", encoding="utf-8") as f:
-                json.dump(cleaned_data, f, indent=4, ensure_ascii=False)
+            # Replace atomically so an interrupted save cannot truncate credentials.
+            temporary_path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=self._config_path.parent,
+                    prefix=".config-", delete=False,
+                ) as f:
+                    temporary_path = Path(f.name)
+                    json.dump(cleaned_data, f, indent=4, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
+                # NamedTemporaryFile creates an owner-only (0600) file.
+                os.replace(temporary_path, self._config_path)
+            finally:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
 
     def _remove_circular_references(self, obj, seen=None):
         """递归移除循环引用"""
         if seen is None:
             seen = set()
+        if not isinstance(obj, (dict, list)):
+            return obj
         obj_id = id(obj)
         if obj_id in seen:
             return None  # 遇到已处理过的对象，视为循环引用
         seen.add(obj_id)
 
-        if isinstance(obj, dict):
-            return {
-                k: self._remove_circular_references(v, seen) for k, v in obj.items()
-            }
-        elif isinstance(obj, list):
+        try:
+            if isinstance(obj, dict):
+                return {
+                    k: self._remove_circular_references(v, seen) for k, v in obj.items()
+                }
             return [self._remove_circular_references(i, seen) for i in obj]
-        return obj
+        finally:
+            seen.remove(obj_id)
+
+    @classmethod
+    def set_translator_env(cls, translator, key, value):
+        """Save one edited field without replacing the other saved fields."""
+        with cls._lock:
+            envs = copy.deepcopy(translator.envs)
+            envs.update(cls.get_translator_by_name(translator.name) or {})
+            envs[key] = value
+            cls.set_translator_by_name(translator.name, envs)
 
     @classmethod
     def custome_config(cls, file_path):
@@ -158,7 +196,7 @@ class ConfigManager:
         translators = instance._config_data.get("translators", [])
         for translator in translators:
             if translator.get("name") == translater_name.name:
-                if translator["envs"][name]:
+                if translator["envs"].get(name) is not None:
                     return translator["envs"][name]
                 else:
                     with instance._lock:

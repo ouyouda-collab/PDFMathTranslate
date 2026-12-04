@@ -12,6 +12,8 @@ classifiers = [
 ]
 dependencies = [
     "requests",
+    "filelock",
+    "psutil",
     # for arm64 linux whells
     "pymupdf<1.25.3",
     "tqdm",

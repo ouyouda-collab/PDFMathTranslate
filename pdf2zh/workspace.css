@@ -1,0 +1,201 @@
+/* The local translation desk. All controls remain native Gradio components. */
+body, gradio-app {
+    background: var(--desk-bg, #f4f3ee);
+}
+.gradio-container {
+    --desk-bg: #f4f3ee;
+    --desk-card: #fffefa;
+    --desk-line: #d8dcd2;
+    --desk-ink: #203930;
+    --desk-muted: #55665d;
+    --desk-tint: #eaf0e8;
+    --desk-accent: #285b49;
+    --desk-reader: #e4e7dd;
+    --desk-gold: #d4bd85;
+    --body-background-fill: var(--desk-bg);
+    --block-background-fill: var(--desk-card);
+    --background-fill-primary: var(--desk-card);
+    --block-label-text-color: var(--desk-muted);
+    --border-color-primary: var(--desk-line);
+    --layout-gap: 8px;
+    --block-shadow: none;
+    --button-secondary-background-fill: var(--desk-tint);
+    --button-secondary-background-fill-hover: var(--color-accent-soft);
+    --button-secondary-text-color: var(--desk-ink);
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1500px !important;
+    height: 100dvh;
+    padding: clamp(8px, 1.4vw, 20px) !important;
+    margin: 0 auto;
+}
+.gradio-container:has(#desk-layout) main { padding: 0; }
+.gradio-container:has(#desk-layout) :is(main, main > .wrap, .contain, .contain > .column) {
+    flex: 1 1 0; min-height: 0;
+}
+.gradio-container:has(#desk-layout) .html-container:has(.desk-foot) { padding: 0; }
+.dark .gradio-container {
+    --desk-bg: #16201b;
+    --desk-card: #202d26;
+    --desk-line: #425449;
+    --desk-ink: #edf2e8;
+    --desk-muted: #bdc8bc;
+    --desk-tint: #304238;
+    --desk-accent: #afcebb;
+    --desk-reader: #17231c;
+}
+body:has(.dark), body.dark { background: #16201b; }
+footer, #wake-wrap:not(:has(#pdf2zh-wake-notice:not(:empty))) { display: none !important; }
+#pdf2zh-wake-notice:not(:empty) { padding: 12px 16px; background: var(--desk-tint); color: var(--desk-ink); }
+.desk-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 10px 18px;
+    background: #193e34; color: #fff9e9; border-radius: 16px;
+}
+.desk-brand { display: flex; align-items: center; gap: 14px; }
+.imprint { font: 15px/1.2 Georgia, serif; letter-spacing: .05em; color: #d9d8bd; }
+.desk-head h1, .desk-card h2 {
+    font-family: "STIX Two Text", "Songti SC", "Noto Serif CJK SC", SimSun, serif;
+}
+.desk-head h1 { font-size: clamp(21px, 2vw, 28px); line-height: 1.28; margin: 3px 0 0; color: inherit; letter-spacing: .04em; }
+.book-mark { display: flex; align-items: end; gap: 3px; width: 40px; height: 40px; border-bottom: 2px solid var(--desk-gold); padding-bottom: 3px; }
+.book-mark i { width: 7px; height: 27px; border: 1.5px solid var(--desk-gold); border-top-width: 4px; }
+.book-mark i:nth-child(2) { height: 33px; }
+.book-mark i:last-child { height: 24px; transform: rotate(-15deg); transform-origin: bottom right; }
+.desk-switch { display: none; }
+.desk-foot a:hover { text-decoration: underline; }
+#desk-layout {
+    display: grid; flex: 1 1 0; min-height: 0; gap: 12px;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr) clamp(290px, calc(70dvh - 155px), 38%);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: start;
+}
+.desk-card {
+    box-sizing: border-box; flex-wrap: nowrap; min-height: 0; max-height: 100%; min-width: 0 !important;
+    border: 1px solid var(--desk-line); border-radius: 12px;
+    background: var(--desk-card); padding: clamp(12px, 1.15vw, 18px);
+    box-shadow: 0 3px 14px rgb(36 50 36 / 4%);
+}
+#desk-fields, #desk-jobs { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#desk-fields { flex: 0 1 auto; flex-wrap: nowrap; }
+#desk-fields > * { flex-shrink: 0; }
+#desk-compose > :not(#desk-fields) { flex-shrink: 0; }
+#desk-jobs > * { flex-shrink: 0; }
+.desk-card h2 { color: var(--desk-ink); font-size: 24px; line-height: 1.35; margin: 0; }
+.desk-card h3 { color: var(--desk-ink); font-size: 16px; }
+.desk-card .form { box-shadow: none; }
+#desk-source { border: 0; padding: 0; background: none; }
+#desk-source .wrap { display: flex; flex-wrap: wrap; background: var(--desk-tint); padding: 3px; border-radius: 9px; gap: 2px; }
+#desk-source .wrap label {
+    display: flex; justify-content: center; flex: 1; padding: 6px; min-width: fit-content;
+    background: transparent; color: var(--desk-muted); box-shadow: none; border: 1px solid transparent; border-radius: 6px;
+}
+#desk-source .wrap label:has(:checked) { color: var(--desk-ink); border-color: var(--desk-line); background: var(--desk-card); font-weight: 650; box-shadow: 0 1px 3px #0001; }
+#desk-source .wrap input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#desk-source label:focus-within, .gradio-container :focus-visible { outline: 2px solid var(--desk-accent); outline-offset: 2px; }
+#desk-upload { border: 1px dashed var(--desk-accent); border-radius: 9px; }
+#desk-upload .wrap { min-height: 100px; }
+#desk-submit { gap: 8px; }
+#desk-submit button { min-height: 44px; border-radius: 8px; }
+#desk-add { color: var(--desk-accent); background: var(--desk-card); border: 1px solid var(--desk-accent); }
+#desk-add:hover { background: var(--desk-tint); }
+.desk-note p, .queue-empty, .desk-foot { font-size: 13px; color: var(--desk-muted); }
+.queue-empty { padding: 16px; background: var(--desk-tint); border-radius: 8px; }
+#pdf2zh-book-list { padding: 0; border: none; }
+#pdf2zh-book-list .wrap { flex-direction: column; align-items: stretch;  }
+/* Gradio uses the full choice label as its data-testid. The status always
+   comes first so even a filename containing a status cannot color another row. */
+#pdf2zh-book-list label[data-testid^="翻译中 · "], .job-detail[data-state="running"] { --job-color: #1276bd; }
+#pdf2zh-book-list label[data-testid^="已完成 · "], .job-detail[data-state="done"] { --job-color: #27804e; }
+#pdf2zh-book-list label[data-testid^="已取消 · "], .job-detail[data-state="cancelled"] { --job-color: #717782; }
+#pdf2zh-book-list label[data-testid^="失败 · "], .job-detail[data-state="failed"] { --job-color: #c43e44; }
+#pdf2zh-book-list label[data-testid^="待恢复 · "], .job-detail[data-state="paused"] { --job-color: #bc7712; }
+#pdf2zh-book-list label[data-testid^="已暂停 · "], .job-detail[data-state="held"],
+#pdf2zh-book-list label[data-testid^="正在暂停 · "], .job-detail[data-state="pausing"] { --job-color: #9c7616; }
+#pdf2zh-book-list label[data-testid^="排队中 · "], .job-detail[data-state="queued"] { --job-color: #8166a8; }
+#pdf2zh-book-list label[data-testid^="正在取消 · "], .job-detail[data-state="cancelling"] { --job-color: #af613b; }
+#pdf2zh-book-list .wrap label, .job-detail {
+    border-inline-start: 4px solid var(--job-color);
+    background: color-mix(in srgb, var(--job-color) 7%, var(--desk-card));
+}
+#pdf2zh-book-list .wrap label { line-height: 1.5; overflow-wrap: anywhere; padding: 8px 10px; }
+#pdf2zh-book-list .wrap label:has(:checked) {
+    border-color: var(--job-color);
+    background: color-mix(in srgb, var(--job-color) 15%, var(--desk-card));
+}
+.job-detail { border-radius: 6px; padding: 10px 12px; }
+#desk-jobs:has(#pdf2zh-book-list input) #desk-queue-empty,
+#desk-jobs:not(:has(#pdf2zh-book-list input)) :is(#desk-job-actions, #pdf2zh-book-list) { display: none !important; }
+#desk-status { overflow-wrap: anywhere; }
+.job-head { display: flex; flex-wrap: wrap; gap: 5px 12px; align-items: baseline; justify-content: space-between; color: var(--desk-ink); }
+.job-head strong { flex: 1 1 150px; }
+.job-head span { font-variant-numeric: tabular-nums; }
+.job-detail progress { display: block; width: 100%; height: 7px; margin: 10px 0; accent-color: var(--job-color); }
+.job-detail p { white-space: pre-line; font-size: 13px; color: var(--desk-muted); line-height: 1.55; margin: 4px 0; }
+#desk-reader { align-self: stretch; }
+#desk-reader:has(#desk-page img:not([src=""])) #desk-reader-empty,
+#desk-reader:not(:has(#desk-page img:not([src=""]))) :is(#desk-page, #desk-pages) { display: none !important; }
+.reader-empty, #desk-page {
+    background: var(--desk-reader);
+    border: 1px solid var(--desk-line); border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+}
+#desk-reader-empty { flex: 1; display: grid; align-content: center; }
+.reader-empty { min-height: 180px; flex-direction: column; color: var(--desk-muted); text-align: center; gap: 5px; padding: 12px; }
+.reader-empty strong { color: var(--desk-ink); }
+.reader-empty p { font-size: 14px; }
+.paper-pair { width: 58px; height: 74px; margin-bottom: 14px; border: 1px solid var(--desk-accent);
+    background: repeating-linear-gradient(var(--desk-line) 0 2px, transparent 2px 8px) 50% 45% / 58% 28px no-repeat var(--desk-card);
+    box-shadow: 4px 4px var(--desk-reader), 5px 5px var(--desk-accent); transform: rotate(-5deg); }
+#desk-page {
+    flex: 1 1 0; min-height: 0; padding: 0; border: 0; background: transparent;
+}
+#desk-page .image-container, #desk-page .image-frame { width: 100%; height: 100%; }
+#desk-page .image-frame { display: grid; place-items: center; container-type: size; }
+#desk-page img {
+    width: auto; height: auto; max-width: 100cqw; max-height: 100cqh;
+    object-fit: contain; border-radius: 2px;
+}
+#desk-pages {
+    display: grid; flex: none; grid-template-columns: auto 52px auto auto;
+    align-items: center; justify-content: center; gap: 6px;
+}
+#desk-pages button { flex: 0 1 auto !important; }
+#desk-pages input { text-align: center; padding: 6px 2px; }
+#desk-page-count { flex: 0 1 auto !important; min-width: 0 !important; }
+#desk-page-count p { color: var(--desk-muted); font-size: 13px; white-space: nowrap; }
+.desk-foot { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 4px 2px; }
+.desk-foot span { margin-right: auto; }
+.desk-foot a { color: var(--desk-muted); text-decoration: none; }
+#desk-jobs:has(.job-detail:is([data-state="cancelled"], [data-state="done"], [data-state="failed"], [data-state="cancelling"])) #desk-cancel { display: none; }
+
+gradio-app:has(#desk-layout), body:has(#desk-layout) { background: var(--desk-bg, #f4f3ee) !important; }
+.dark gradio-app:has(#desk-layout), body.dark:has(#desk-layout) { background: #16201b !important; }
+.desk-head h1 { color: #fff9e9 !important; }
+.book-mark i { display: block; border-style: solid !important; border-color: #d4bd85 !important; }
+.gradio-container:has(#desk-layout) .html-container:has(.desk-head) { padding: 0; }
+
+.book-mark i { border: 0 !important; border-radius: 1px; background: linear-gradient(to bottom, #d4bd85 0 3px, #386254 3px 5px, #d4bd85 5px 100%); }
+@media (min-width: 801px) and (max-width: 1149px) {
+    #desk-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(305px, min(46%, calc(70dvh - 145px)));
+        grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    }
+    #desk-compose { grid-area: 1 / 1; }
+    #desk-jobs { grid-area: 2 / 1; }
+    #desk-reader { grid-area: 1 / 2 / 3 / 3; }
+}
+@media (max-width: 800px) {
+    #desk-layout { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+    .desk-head { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+    .desk-switch { display: flex; gap: 3px; padding: 2px; border: none; }
+    .desk-switch legend, .desk-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .desk-switch label { cursor: pointer; padding: 5px 8px; color: #fff9e9; border-radius: 6px; }
+    .desk-switch label:has(:checked) { color: #193e34; background: #eaf0e8; }
+    .desk-switch label:focus-within { outline: 2px solid var(--desk-gold); }
+    .column:has(.desk-switch input[value="compose"]:checked) > #desk-layout > :not(#desk-compose),
+    .column:has(.desk-switch input[value="jobs"]:checked) > #desk-layout > :not(#desk-jobs),
+    .column:has(.desk-switch input[value="reader"]:checked) > #desk-layout > :not(#desk-reader) { display: none !important; }
+    #desk-submit button { min-width: 0 !important; align-self: stretch; }
+    .desk-card h2 { font-size: 20px; }
+}
